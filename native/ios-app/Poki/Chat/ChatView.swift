@@ -1787,70 +1787,7 @@ struct ComposerInputView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !attachments.isEmpty {
-                AttachmentStrip(attachments: attachments) { item in
-                    withAnimation(.snappy) { attachments.removeAll { $0.id == item.id } }
-                    photoAssets = photoAssets.filter { $0.value != item.id }
-                }
-            }
-            // One row on one glass sheet (ESP-376): plus, the message, and the one button that talks,
-            // sends or stops. The buttons inside are plain fills: no glass on glass.
-            composerRow
-            .padding(controlInset)
-            .contentShape(.rect)
-            .onTapGesture { if !isSettingsPreview, !talking, taskSettings == nil { focused = true } }
-            .glassSurface(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), fallback: .bar)
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { composerWidth = $0 }
-            .animation(expansionAnimation, value: expanded)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { barFrame = $0 }
-            .coordinateSpace(.named("composer"))
-            .animation(.snappy(duration: 0.22), value: mentions.query == nil)
-            .sheet(item: $taskSettings, onDismiss: finishTaskSettings) { kind in
-                ComposerTaskSettings(kind: kind, previewSelection: $modelPreviewSelection) {
-                    showModelSetupAfterDismiss = true
-                    resumeEditing = false
-                    taskSettings = nil
-                }
-            }
-        }
-        .preference(key: MentionFloatKey.self, value: mentionFloat)
-        .animation(.snappy, value: dictation.on)
-        .animation(reduceMotion ? nil : .snappy(duration: 0.26), value: adding)
-        .animation(TalkMotion.enter, value: talking)
-        .animation(TalkMotion.enter, value: needsKey)
-        .onChange(of: voice.isOn, initial: true) { _, on in talkStarted = on ? Date() : nil }
-        // Talk with Poki with no voice key, from the field's button, a link or Poki's profile: what it is
-        // missing. The keyboard goes down: the field it belongs to is not on screen.
-        .onChange(of: voice.keyAsked, initial: true) { _, asked in
-            guard !isSettingsPreview, asked else { return }
-            voice.keyAsked = false
-            focused = false
-            needsKey = true
-        }
-        // The talk's bar stands where the field was: the keyboard goes down with the field.
-        .onChange(of: talking) { _, talking in if talking { focused = false; needsKey = false } }
-        // A suggestion picked or a task starting puts the key's message away.
-        .onChange(of: input) { _, text in if !text.isEmpty, !dictation.on { needsKey = false } }
-        .onChange(of: hasText, initial: true) { _, active in onDraftActivityChanged?(active) }
-        // The keyboard asked for (a suggestion, New Conversation) while the talk's bar stands in the
-        // field's place has no field to go to; over the key's message it brings the field back.
-        .onChange(of: focused) { _, now in
-            guard now else { return }
-            if talking { focused = false } else { needsKey = false }
-        }
-        .onChange(of: running) { _, now in if now { needsKey = false } }
-        .animation(.snappy, value: running)
-        .animation(.snappy, value: attachments)
-        .animation(.snappy, value: problem)
-        // Everything the field has to say goes to the one notice slot above it.
-        .onChange(of: needsKey) { _, needs in
-            if needs { postVoiceKeyNotice() } else { notices.clear(Self.voiceKeyNotice) }
-        }
-        .onChange(of: voice.talkState) { _, state in
-            guard case .failed = state, let state else { return }
-            showVoiceFailure(state)
-        }
+        composerBase
         .onChange(of: problem) { _, problem in
             if let problem {
                 notices.post(Notice(id: Self.fileNotice, style: .error, title: problem), onDismiss: { self.problem = nil })
@@ -2002,6 +1939,76 @@ struct ComposerInputView: View {
             }
         }
         #endif
+    }
+
+    /// The row and its earlier change handlers: split off so neither half is past
+    /// what the type checker finishes in time.
+    @ViewBuilder
+    private var composerBase: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !attachments.isEmpty {
+                AttachmentStrip(attachments: attachments) { item in
+                    withAnimation(.snappy) { attachments.removeAll { $0.id == item.id } }
+                    photoAssets = photoAssets.filter { $0.value != item.id }
+                }
+            }
+            // One row on one glass sheet (ESP-376): plus, the message, and the one button that talks,
+            // sends or stops. The buttons inside are plain fills: no glass on glass.
+            composerRow
+            .padding(controlInset)
+            .contentShape(.rect)
+            .onTapGesture { if !isSettingsPreview, !talking, taskSettings == nil { focused = true } }
+            .glassSurface(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), fallback: .bar)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { composerWidth = $0 }
+            .animation(expansionAnimation, value: expanded)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { barFrame = $0 }
+            .coordinateSpace(.named("composer"))
+            .animation(.snappy(duration: 0.22), value: mentions.query == nil)
+            .sheet(item: $taskSettings, onDismiss: finishTaskSettings) { kind in
+                ComposerTaskSettings(kind: kind, previewSelection: $modelPreviewSelection) {
+                    showModelSetupAfterDismiss = true
+                    resumeEditing = false
+                    taskSettings = nil
+                }
+            }
+        }
+        .preference(key: MentionFloatKey.self, value: mentionFloat)
+        .animation(.snappy, value: dictation.on)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.26), value: adding)
+        .animation(TalkMotion.enter, value: talking)
+        .animation(TalkMotion.enter, value: needsKey)
+        .onChange(of: voice.isOn, initial: true) { _, on in talkStarted = on ? Date() : nil }
+        // Talk with Poki with no voice key, from the field's button, a link or Poki's profile: what it is
+        // missing. The keyboard goes down: the field it belongs to is not on screen.
+        .onChange(of: voice.keyAsked, initial: true) { _, asked in
+            guard !isSettingsPreview, asked else { return }
+            voice.keyAsked = false
+            focused = false
+            needsKey = true
+        }
+        // The talk's bar stands where the field was: the keyboard goes down with the field.
+        .onChange(of: talking) { _, talking in if talking { focused = false; needsKey = false } }
+        // A suggestion picked or a task starting puts the key's message away.
+        .onChange(of: input) { _, text in if !text.isEmpty, !dictation.on { needsKey = false } }
+        .onChange(of: hasText, initial: true) { _, active in onDraftActivityChanged?(active) }
+        // The keyboard asked for (a suggestion, New Conversation) while the talk's bar stands in the
+        // field's place has no field to go to; over the key's message it brings the field back.
+        .onChange(of: focused) { _, now in
+            guard now else { return }
+            if talking { focused = false } else { needsKey = false }
+        }
+        .onChange(of: running) { _, now in if now { needsKey = false } }
+        .animation(.snappy, value: running)
+        .animation(.snappy, value: attachments)
+        .animation(.snappy, value: problem)
+        // Everything the field has to say goes to the one notice slot above it.
+        .onChange(of: needsKey) { _, needs in
+            if needs { postVoiceKeyNotice() } else { notices.clear(Self.voiceKeyNotice) }
+        }
+        .onChange(of: voice.talkState) { _, state in
+            guard case .failed = state, let state else { return }
+            showVoiceFailure(state)
+        }
     }
 
     /// A swipe up on the message field brings the keyboard, a swipe down puts it away on the home
