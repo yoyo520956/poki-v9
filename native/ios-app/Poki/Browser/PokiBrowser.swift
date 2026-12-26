@@ -314,10 +314,14 @@ extension PokiBrowser: WKNavigationDelegate, WKUIDelegate {
             AppLog.shared.add("browser", "refused a navigation to a local address")
             return .cancel
         }
+        // mainFrameNavigation is in the iOS 27 SDK (Xcode 27, Swift 6.4); an older Xcode
+        // builds without it, and @available cannot hide a member that is not there.
+        #if compiler(>=6.4)
         if #available(iOS 27.0, *), navigationAction.targetFrame?.isMainFrame == true,
            let navigation = navigationAction.mainFrameNavigation {
             approveMainFrameNavigation(navigation)
         }
+        #endif
         #if DEBUG
         if navigationAction.targetFrame?.isMainFrame == true { didAllowMainFrameForTesting?() }
         #endif
