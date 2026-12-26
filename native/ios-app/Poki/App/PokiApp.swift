@@ -371,6 +371,88 @@ struct RootView: View {
     /// long is past what the type checker finishes in time.
     @ViewBuilder
     private var rootContent: some View {
+        rootBase
+            .alert("Poki Will Close to Finish the Update", isPresented: Binding(get: { model.signer.finishNotice }, set: { if !$0 { model.signer.finishNoticeAnswered() } })) {
+                Button("OK") { model.signer.finishNoticeAnswered() }
+            } message: {
+                Text("The update is almost in. Poki will close to finish it. Open Poki again afterwards.")
+            }
+            .modifier(AutomationNotices(enabled: !detailsOpen))
+            .modifier(LoopbackPrompt(enabled: !model.computerPrepared && !detailsOpen && !welcoming && !renewAsk && model.signer.installMessage == nil))
+            .sheet(isPresented: $renewAsk) { RenewSignInSheet() }
+            .onChange(of: welcoming) { was, now in if was, !now { afterSetup = true } }
+            .onChange(of: renewDue, initial: true) { _, due in if due { renewAsk = true } }
+            .onChange(of: renewAsk) { _, up in if !up { scheduleWhatsNewIfDue() } }
+            .task { if model.signer.handedAtLaunch { afterSetup = true } }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active {
+                    sceneHasBeenActive = true
+                    scheduleWhatsNewIfDue()
+                    if firstFrameDisplayed {
+                        runActiveForegroundWork()
+                    } else {
+                        pendingActiveMaintenance = true
+                    }
+                } else if phase == .background {
+                    model.wentToBackground()
+                    if model.background.isOn { BackgroundRefresh.schedule() } else { BackgroundRefresh.cancel() }
+                }
+            }
+            // A tap on the Live Activity opens the screen its state is about (ActivityFace.link): `poki://activity`
+            // keeps an active task running and returns to its target app; other links open the chat, the setup
+            // step, or the Activity Log for a problem, and `poki://voice` brings the chat to the front.
+            .onOpenURL { url in open(link: url) }
+            // On the window, not the view: sheets and full-screen covers take it too, and Automatic hands back to iOS.
+            .onChange(of: appearance, initial: true) { _, value in
+                let style = (Appearance(rawValue: value) ?? .automatic).style
+                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                    for window in scene.windows where window.overrideUserInterfaceStyle != style {
+                        window.overrideUserInterfaceStyle = style
+                    }
+                }
+            }
+            .task(id: interfaceSize) {
+                // Apply outside the current layout pass. Coalesce events within roughly one frame,
+                // while the preview and the rest of the window inherit the same native category.
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled else { return }
+                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                    for window in scene.windows { AppInterfaceSize.apply(interfaceSize, to: window) }
+                }
+            }
+            .task(id: typeSize) {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                    for window in scene.windows { AppInterfaceSize.updateNavigationFonts(in: window) }
+                }
+            }
+            .onAppear {
+                openLaunchScreen()
+                #if DEBUG
+                MemorySourceUITestFixture.beginActualLiveTaskIfRequested(chat)
+                #endif
+            }
+            .environment(\.pokiGlassDeferred, glassDeferred)
+            // A conversation archived or deleted (in the list or in Settings) is not left open on screen.
+            .onChange(of: SessionStore.shared.removed) { _, removed in
+                if let removed { leave(removed.id) }
+            }
+            .task {
+                #if DEBUG
+                // Development builds: `-pokiVoiceLink "poki://voice?…"` at launch starts a silent test run.
+                if let link = UserDefaults.standard.string(forKey: "pokiVoiceLink"), let url = URL(string: link), url.host() == "voice" {
+                    show(.chat)
+                    model.voice.openAtLaunch(url)
+                }
+                #endif
+            }
+    }
+
+    /// The root stack and its earlier modifiers: split off so neither half is past
+    /// what the type checker finishes in time.
+    @ViewBuilder
+    private var rootBase: some View {
         Group {
             if let message = model.signer.installMessage {
                 UpdateFinishView(message: message, needsReopen: model.signer.needsReopen)
@@ -447,81 +529,6 @@ struct RootView: View {
                 Button("允许") { model.answerConnection(true) }
             } message: { ask in
                 Text("\(ask.client) is signing in through \(ask.connector) with callback destination \(ask.callback). Allow it only if you are connecting it yourself right now. It could then see your screen and act on this iPhone.")
-            }
-            .alert("Poki Will Close to Finish the Update", isPresented: Binding(get: { model.signer.finishNotice }, set: { if !$0 { model.signer.finishNoticeAnswered() } })) {
-                Button("OK") { model.signer.finishNoticeAnswered() }
-            } message: {
-                Text("The update is almost in. Poki will close to finish it. Open Poki again afterwards.")
-            }
-            .modifier(AutomationNotices(enabled: !detailsOpen))
-            .modifier(LoopbackPrompt(enabled: !model.computerPrepared && !detailsOpen && !welcoming && !renewAsk && model.signer.installMessage == nil))
-            .sheet(isPresented: $renewAsk) { RenewSignInSheet() }
-            .onChange(of: welcoming) { was, now in if was, !now { afterSetup = true } }
-            .onChange(of: renewDue, initial: true) { _, due in if due { renewAsk = true } }
-            .onChange(of: renewAsk) { _, up in if !up { scheduleWhatsNewIfDue() } }
-            .task { if model.signer.handedAtLaunch { afterSetup = true } }
-            .onChange(of: scenePhase, initial: true) { _, phase in
-                if phase == .active {
-                    sceneHasBeenActive = true
-                    scheduleWhatsNewIfDue()
-                    if firstFrameDisplayed {
-                        runActiveForegroundWork()
-                    } else {
-                        pendingActiveMaintenance = true
-                    }
-                } else if phase == .background {
-                    model.wentToBackground()
-                    if model.background.isOn { BackgroundRefresh.schedule() } else { BackgroundRefresh.cancel() }
-                }
-            }
-            // A tap on the Live Activity opens the screen its state is about (ActivityFace.link): `poki://activity`
-            // keeps an active task running and returns to its target app; other links open the chat, the setup
-            // step, or the Activity Log for a problem, and `poki://voice` brings the chat to the front.
-            .onOpenURL { url in open(link: url) }
-            // On the window, not the view: sheets and full-screen covers take it too, and Automatic hands back to iOS.
-            .onChange(of: appearance, initial: true) { _, value in
-                let style = (Appearance(rawValue: value) ?? .automatic).style
-                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                    for window in scene.windows where window.overrideUserInterfaceStyle != style {
-                        window.overrideUserInterfaceStyle = style
-                    }
-                }
-            }
-            .task(id: interfaceSize) {
-                // Apply outside the current layout pass. Coalesce events within roughly one frame,
-                // while the preview and the rest of the window inherit the same native category.
-                try? await Task.sleep(for: .milliseconds(16))
-                guard !Task.isCancelled else { return }
-                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                    for window in scene.windows { AppInterfaceSize.apply(interfaceSize, to: window) }
-                }
-            }
-            .task(id: typeSize) {
-                await Task.yield()
-                guard !Task.isCancelled else { return }
-                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                    for window in scene.windows { AppInterfaceSize.updateNavigationFonts(in: window) }
-                }
-            }
-            .onAppear {
-                openLaunchScreen()
-                #if DEBUG
-                MemorySourceUITestFixture.beginActualLiveTaskIfRequested(chat)
-                #endif
-            }
-            .environment(\.pokiGlassDeferred, glassDeferred)
-            // A conversation archived or deleted (in the list or in Settings) is not left open on screen.
-            .onChange(of: SessionStore.shared.removed) { _, removed in
-                if let removed { leave(removed.id) }
-            }
-            .task {
-                #if DEBUG
-                // Development builds: `-pokiVoiceLink "poki://voice?…"` at launch starts a silent test run.
-                if let link = UserDefaults.standard.string(forKey: "pokiVoiceLink"), let url = URL(string: link), url.host() == "voice" {
-                    show(.chat)
-                    model.voice.openAtLaunch(url)
-                }
-                #endif
             }
     }
 
