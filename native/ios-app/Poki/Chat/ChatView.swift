@@ -755,6 +755,14 @@ struct TranscriptLayout {
     }
 }
 
+/// Whether two transcript arrays hold the same entries in the same order. Cheap on purpose: the
+/// ids decide, so the layout caches do not deep-compare attachments and text on every view update.
+extension [ChatEntry] {
+    func isTriviallyIdentical(to other: [ChatEntry]) -> Bool {
+        count == other.count && zip(self, other).allSatisfy { $0.id == $1.id }
+    }
+}
+
 /// Caches the filtered transcript array so identical `chat.entries` buffers preserve array identity
 /// and keep `TranscriptLayoutCache.isTriviallyIdentical` hitting across unrelated view updates.
 final class ShownEntriesCache {
@@ -1693,6 +1701,16 @@ struct ComposerInputView: View {
     /// Something to send: words, or pictures on their own.
     private var canSend: Bool { hasText || !attachments.isEmpty }
 
+    /// The field's placeholder. One computed property, not a chain of ternaries: the type checker
+    /// gives up on a five-way conditional inside a view body.
+    private var placeholderText: String {
+        if dictation.on { return "Listening…" }
+        if answering { return "Type another answer" }
+        if goalReady { return "说一句话，我帮你跑完" }
+        if attachments.isEmpty { return "Message Poki" }
+        return "Add a message"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !attachments.isEmpty {
@@ -1739,7 +1757,7 @@ struct ComposerInputView: View {
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("composer")) } action: { fieldFrame = $0 }
                             .overlay(alignment: .topLeading) {
                                 if input.isEmpty {
-                                    Text(dictation.on ? "Listening…" : answering ? "Type another answer" : goalReady ? "说一句话，我帮你跑完" : attachments.isEmpty ? "Message Poki" : "Add a message")
+                                    Text(placeholderText)
                                         .foregroundStyle(Tint.homePlaceholder).lineLimit(1)
                                         .padding(.top, 6)
                                         .overlay(alignment: .leading) {
