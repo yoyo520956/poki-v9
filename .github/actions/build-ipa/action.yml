@@ -204,6 +204,15 @@ runs:
           ipa=Poki-unsigned.ipa
           if [ "$edition" = external ]; then project=PokiExternal; ipa=Poki-external-unsigned.ipa; fi
           echo "::group::$edition edition"
+          # Resolve the packages first, with the whole answer printed: a failure here is often
+          # one package the runner cannot reach, and the build's own log only keeps "error:" lines.
+          xcodebuild -resolvePackageDependencies \
+            -project "native/ios-app/$project.xcodeproj" -scheme Poki -derivedDataPath "build/app-$edition" \
+            2>&1 | tee "build/resolve-$edition.log" || {
+              echo "::error::Package resolution failed; last lines:"
+              tail -60 "build/resolve-$edition.log"
+              exit 1
+            }
           xcodebuild build \
             -project "native/ios-app/$project.xcodeproj" -scheme Poki -configuration Release \
             -destination generic/platform=iOS -derivedDataPath "build/app-$edition" \
