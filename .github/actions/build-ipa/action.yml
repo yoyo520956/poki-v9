@@ -194,6 +194,9 @@ runs:
         POKI_EDITIONS: ${{ inputs.editions }}
         EXPECTED_XCODE_BUILD: ${{ steps.toolchain.outputs.xcode-build }}
         EXPECTED_SDK_BUILD: ${{ steps.toolchain.outputs.sdk-build }}
+        # The pinned Xcode 27 image is not always available on the runner, so this build may
+        # use the newest Xcode installed. The artifact check then must not reject its own output.
+        POKI_ALLOW_UNPINNED_TOOLCHAIN: "1"
       run: |
         set -euo pipefail
         mkdir -p build out
