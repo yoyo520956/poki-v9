@@ -364,6 +364,13 @@ struct RootView: View {
     }
 
     var body: some View {
+        rootContent
+    }
+
+    /// The root stack and its modifier chain. Its own property because a view body this
+    /// long is past what the type checker finishes in time.
+    @ViewBuilder
+    private var rootContent: some View {
         Group {
             if let message = model.signer.installMessage {
                 UpdateFinishView(message: message, needsReopen: model.signer.needsReopen)
@@ -371,152 +378,153 @@ struct RootView: View {
                 navigation
             }
         }
-        .fullScreenCover(
-            isPresented: Binding(get: { whatsNewOpen && !showsSidebar }, set: { whatsNewOpen = $0 }),
-            onDismiss: { WhatsNew.markSeen() }
-        ) {
-            WhatsNewView(release: WhatsNewCatalog.release() ?? WhatsNewCatalog.current) {
-                WhatsNew.markSeen()
-                whatsNewOpen = false
+            .fullScreenCover(
+                isPresented: Binding(get: { whatsNewOpen && !showsSidebar }, set: { whatsNewOpen = $0 }),
+                onDismiss: { WhatsNew.markSeen() }
+            ) {
+                WhatsNewView(release: WhatsNewCatalog.release() ?? WhatsNewCatalog.current) {
+                    WhatsNew.markSeen()
+                    whatsNewOpen = false
+                }
             }
-        }
-        .sheet(
-            isPresented: Binding(get: { whatsNewOpen && showsSidebar }, set: { whatsNewOpen = $0 }),
-            onDismiss: { WhatsNew.markSeen() }
-        ) {
-            WhatsNewView(release: WhatsNewCatalog.release() ?? WhatsNewCatalog.current) {
-                WhatsNew.markSeen()
-                whatsNewOpen = false
+            .sheet(
+                isPresented: Binding(get: { whatsNewOpen && showsSidebar }, set: { whatsNewOpen = $0 }),
+                onDismiss: { WhatsNew.markSeen() }
+            ) {
+                WhatsNewView(release: WhatsNewCatalog.release() ?? WhatsNewCatalog.current) {
+                    WhatsNew.markSeen()
+                    whatsNewOpen = false
+                }
+                .presentationSizing(.page)
+                .presentationDragIndicator(.visible)
             }
-            .presentationSizing(.page)
-            .presentationDragIndicator(.visible)
-        }
-        .onChange(of: curtain) { _, stillUp in
-            if !stillUp { scheduleWhatsNewIfDue() }
-        }
-        .onChange(of: firstFrameDisplayed) { _, displayed in
-            if displayed { scheduleWhatsNewIfDue() }
-        }
-        .onChange(of: welcoming) { _, isWelcoming in
-            if !isWelcoming { scheduleWhatsNewIfDue() }
-        }
-        .onChange(of: detailsOpen) { _, isOpen in
-            if !isOpen { scheduleWhatsNewIfDue() }
-        }
-        .onChange(of: model.pairingUnderWay) { _, pairing in
-            if !pairing { scheduleWhatsNewIfDue() }
-        }
-        .onChange(of: model.signer.installMessage == nil) { _, cleared in
-            if cleared { scheduleWhatsNewIfDue() }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Tint.page.ignoresSafeArea())
-        .modifier(LaunchLayers(curtain: $curtain, welcome: $welcome, link: $welcomeLink, firstFrame: { timestamp in
-            startupLog?.frameDisplayed(at: timestamp, glassDeferred: glassDeferred)
-            firstFrameDisplayed = true
-            startPostFirstFrameWorkIfNeeded()
-        }, finished: {
-            startupLog?.finish()
-            scheduleWhatsNewIfDue()
-        }))
-        // The welcome is an overlay in this window, so one alert serves it and the app.
-        .modifier(LinkAskAlert())
-        .modifier(MacPairingStatusBanner())
-        .onGeometryChange(for: CGFloat?.self) { geometry in
-            let width = geometry.size.width
-            guard width >= Self.regularSidebarWidth + 1 + Self.minimumChatWidth else { return nil }
-            guard PKInProcess.canUseDuoSplitView() else { return Self.regularSidebarWidth }
-            let windowWidth = width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing
-            return min(Self.regularSidebarWidth, max(Self.minimumDuoSidebarWidth, windowWidth / 3))
-        } action: { sidebarWidth = $0 }
-        .task {
-            if !model.computerPrepared { LoopbackShortcut.shared.start(model: model) }
-            InProcessProbe.shared.startFromLaunchArguments(model: model)
-        }
-        .alert(model.connectionAsk.map { AppLocalization.text(LocalizedStringResource("Allow \($0.client) to connect?")) } ?? "",
-               isPresented: Binding(get: { model.connectionAsk != nil }, set: { if !$0 { model.answerConnection(false) } }),
-               presenting: model.connectionAsk) { _ in
-            Button("不允许", role: .cancel) { model.answerConnection(false) }
-            Button("允许") { model.answerConnection(true) }
-        } message: { ask in
-            Text("\(ask.client) is signing in through \(ask.connector) with callback destination \(ask.callback). Allow it only if you are connecting it yourself right now. It could then see your screen and act on this iPhone.")
-        }
-        .alert("Poki Will Close to Finish the Update", isPresented: Binding(get: { model.signer.finishNotice }, set: { if !$0 { model.signer.finishNoticeAnswered() } })) {
-            Button("OK") { model.signer.finishNoticeAnswered() }
-        } message: {
-            Text("The update is almost in. Poki will close to finish it. Open Poki again afterwards.")
-        }
-        .modifier(AutomationNotices(enabled: !detailsOpen))
-        .modifier(LoopbackPrompt(enabled: !model.computerPrepared && !detailsOpen && !welcoming && !renewAsk && model.signer.installMessage == nil))
-        .sheet(isPresented: $renewAsk) { RenewSignInSheet() }
-        .onChange(of: welcoming) { was, now in if was, !now { afterSetup = true } }
-        .onChange(of: renewDue, initial: true) { _, due in if due { renewAsk = true } }
-        .onChange(of: renewAsk) { _, up in if !up { scheduleWhatsNewIfDue() } }
-        .task { if model.signer.handedAtLaunch { afterSetup = true } }
-        .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active {
-                sceneHasBeenActive = true
+            .onChange(of: curtain) { _, stillUp in
+                if !stillUp { scheduleWhatsNewIfDue() }
+            }
+            .onChange(of: firstFrameDisplayed) { _, displayed in
+                if displayed { scheduleWhatsNewIfDue() }
+            }
+            .onChange(of: welcoming) { _, isWelcoming in
+                if !isWelcoming { scheduleWhatsNewIfDue() }
+            }
+            .onChange(of: detailsOpen) { _, isOpen in
+                if !isOpen { scheduleWhatsNewIfDue() }
+            }
+            .onChange(of: model.pairingUnderWay) { _, pairing in
+                if !pairing { scheduleWhatsNewIfDue() }
+            }
+            .onChange(of: model.signer.installMessage == nil) { _, cleared in
+                if cleared { scheduleWhatsNewIfDue() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Tint.page.ignoresSafeArea())
+            .modifier(LaunchLayers(curtain: $curtain, welcome: $welcome, link: $welcomeLink, firstFrame: { timestamp in
+                startupLog?.frameDisplayed(at: timestamp, glassDeferred: glassDeferred)
+                firstFrameDisplayed = true
+                startPostFirstFrameWorkIfNeeded()
+            }, finished: {
+                startupLog?.finish()
                 scheduleWhatsNewIfDue()
-                if firstFrameDisplayed {
-                    runActiveForegroundWork()
-                } else {
-                    pendingActiveMaintenance = true
+            }))
+            // The welcome is an overlay in this window, so one alert serves it and the app.
+            .modifier(LinkAskAlert())
+            .modifier(MacPairingStatusBanner())
+            .onGeometryChange(for: CGFloat?.self) { geometry in
+                let width = geometry.size.width
+                guard width >= Self.regularSidebarWidth + 1 + Self.minimumChatWidth else { return nil }
+                guard PKInProcess.canUseDuoSplitView() else { return Self.regularSidebarWidth }
+                let windowWidth = width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing
+                return min(Self.regularSidebarWidth, max(Self.minimumDuoSidebarWidth, windowWidth / 3))
+            } action: { sidebarWidth = $0 }
+            .task {
+                if !model.computerPrepared { LoopbackShortcut.shared.start(model: model) }
+                InProcessProbe.shared.startFromLaunchArguments(model: model)
+            }
+            .alert(model.connectionAsk.map { AppLocalization.text(LocalizedStringResource("Allow \($0.client) to connect?")) } ?? "",
+                   isPresented: Binding(get: { model.connectionAsk != nil }, set: { if !$0 { model.answerConnection(false) } }),
+                   presenting: model.connectionAsk) { _ in
+                Button("不允许", role: .cancel) { model.answerConnection(false) }
+                Button("允许") { model.answerConnection(true) }
+            } message: { ask in
+                Text("\(ask.client) is signing in through \(ask.connector) with callback destination \(ask.callback). Allow it only if you are connecting it yourself right now. It could then see your screen and act on this iPhone.")
+            }
+            .alert("Poki Will Close to Finish the Update", isPresented: Binding(get: { model.signer.finishNotice }, set: { if !$0 { model.signer.finishNoticeAnswered() } })) {
+                Button("OK") { model.signer.finishNoticeAnswered() }
+            } message: {
+                Text("The update is almost in. Poki will close to finish it. Open Poki again afterwards.")
+            }
+            .modifier(AutomationNotices(enabled: !detailsOpen))
+            .modifier(LoopbackPrompt(enabled: !model.computerPrepared && !detailsOpen && !welcoming && !renewAsk && model.signer.installMessage == nil))
+            .sheet(isPresented: $renewAsk) { RenewSignInSheet() }
+            .onChange(of: welcoming) { was, now in if was, !now { afterSetup = true } }
+            .onChange(of: renewDue, initial: true) { _, due in if due { renewAsk = true } }
+            .onChange(of: renewAsk) { _, up in if !up { scheduleWhatsNewIfDue() } }
+            .task { if model.signer.handedAtLaunch { afterSetup = true } }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active {
+                    sceneHasBeenActive = true
+                    scheduleWhatsNewIfDue()
+                    if firstFrameDisplayed {
+                        runActiveForegroundWork()
+                    } else {
+                        pendingActiveMaintenance = true
+                    }
+                } else if phase == .background {
+                    model.wentToBackground()
+                    if model.background.isOn { BackgroundRefresh.schedule() } else { BackgroundRefresh.cancel() }
                 }
-            } else if phase == .background {
-                model.wentToBackground()
-                if model.background.isOn { BackgroundRefresh.schedule() } else { BackgroundRefresh.cancel() }
             }
-        }
-        // A tap on the Live Activity opens the screen its state is about (ActivityFace.link): `poki://activity`
-        // keeps an active task running and returns to its target app; other links open the chat, the setup
-        // step, or the Activity Log for a problem, and `poki://voice` brings the chat to the front.
-        .onOpenURL { url in open(link: url) }
-        // On the window, not the view: sheets and full-screen covers take it too, and Automatic hands back to iOS.
-        .onChange(of: appearance, initial: true) { _, value in
-            let style = (Appearance(rawValue: value) ?? .automatic).style
-            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                for window in scene.windows where window.overrideUserInterfaceStyle != style {
-                    window.overrideUserInterfaceStyle = style
+            // A tap on the Live Activity opens the screen its state is about (ActivityFace.link): `poki://activity`
+            // keeps an active task running and returns to its target app; other links open the chat, the setup
+            // step, or the Activity Log for a problem, and `poki://voice` brings the chat to the front.
+            .onOpenURL { url in open(link: url) }
+            // On the window, not the view: sheets and full-screen covers take it too, and Automatic hands back to iOS.
+            .onChange(of: appearance, initial: true) { _, value in
+                let style = (Appearance(rawValue: value) ?? .automatic).style
+                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                    for window in scene.windows where window.overrideUserInterfaceStyle != style {
+                        window.overrideUserInterfaceStyle = style
+                    }
                 }
             }
-        }
-        .task(id: interfaceSize) {
-            // Apply outside the current layout pass. Coalesce events within roughly one frame,
-            // while the preview and the rest of the window inherit the same native category.
-            try? await Task.sleep(for: .milliseconds(16))
-            guard !Task.isCancelled else { return }
-            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                for window in scene.windows { AppInterfaceSize.apply(interfaceSize, to: window) }
+            .task(id: interfaceSize) {
+                // Apply outside the current layout pass. Coalesce events within roughly one frame,
+                // while the preview and the rest of the window inherit the same native category.
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled else { return }
+                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                    for window in scene.windows { AppInterfaceSize.apply(interfaceSize, to: window) }
+                }
             }
-        }
-        .task(id: typeSize) {
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                for window in scene.windows { AppInterfaceSize.updateNavigationFonts(in: window) }
+            .task(id: typeSize) {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                    for window in scene.windows { AppInterfaceSize.updateNavigationFonts(in: window) }
+                }
             }
-        }
-        .onAppear {
-            openLaunchScreen()
-            #if DEBUG
-            MemorySourceUITestFixture.beginActualLiveTaskIfRequested(chat)
-            #endif
-        }
-        .environment(\.pokiGlassDeferred, glassDeferred)
-        // A conversation archived or deleted (in the list or in Settings) is not left open on screen.
-        .onChange(of: SessionStore.shared.removed) { _, removed in
-            if let removed { leave(removed.id) }
-        }
-        .task {
-            #if DEBUG
-            // Development builds: `-pokiVoiceLink "poki://voice?…"` at launch starts a silent test run.
-            if let link = UserDefaults.standard.string(forKey: "pokiVoiceLink"), let url = URL(string: link), url.host() == "voice" {
-                show(.chat)
-                model.voice.openAtLaunch(url)
+            .onAppear {
+                openLaunchScreen()
+                #if DEBUG
+                MemorySourceUITestFixture.beginActualLiveTaskIfRequested(chat)
+                #endif
             }
-            #endif
-        }
+            .environment(\.pokiGlassDeferred, glassDeferred)
+            // A conversation archived or deleted (in the list or in Settings) is not left open on screen.
+            .onChange(of: SessionStore.shared.removed) { _, removed in
+                if let removed { leave(removed.id) }
+            }
+            .task {
+                #if DEBUG
+                // Development builds: `-pokiVoiceLink "poki://voice?…"` at launch starts a silent test run.
+                if let link = UserDefaults.standard.string(forKey: "pokiVoiceLink"), let url = URL(string: link), url.host() == "voice" {
+                    show(.chat)
+                    model.voice.openAtLaunch(url)
+                }
+                #endif
+            }
     }
+
 
     private func open(link url: URL) {
         if url.scheme == LoopbackShortcut.recoveryReturn.scheme, url.host() == LoopbackShortcut.recoveryReturn.host() {
