@@ -1711,6 +1711,81 @@ struct ComposerInputView: View {
         return "Add a message"
     }
 
+    /// The one row: plus, the message and the talk button. Its own property because a view
+    /// body this long is past what the type checker finishes in time.
+    @ViewBuilder
+    private var composerRow: some View {
+        Group {
+            // The talk's own row while a talk runs. What goes wrong with it (no key, a lost
+            // connection) is said in the notice slot above, never in this pill.
+            if !isSettingsPreview, talking, let talk = voice.talkState {
+                ScrollView {
+                    Group {
+                        TalkBar(state: talk, since: talkStarted, muted: voice.muted,
+                                liveCaption: voice.fastVoiceLiveCaption,
+                                toggleMute: { voice.muted.toggle() },
+                                interrupt: voice.stopTalking, end: { voice.stop() },
+                                retry: {
+                                    let needsSignIn = voice.needsChatGPTSignIn
+                                    voice.dismissProblem()
+                                    if needsSignIn { openChatGPTSignIn() } else { openVoice() }
+                                }, dismiss: voice.dismissProblem, signInAgain: voice.needsChatGPTSignIn)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { voiceContentHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(voiceContentHeight, noticeHeight))
+                .transition(.blurReplace)
+            } else {
+                ComposerLayout(expansion: expanded ? 1 : 0, spacing: controlSpacing) {
+                    plus
+                    // An app's name in the message shows as its capsule (ESP-377); the text itself stays plain.
+                    CapsuleField(text: $input, focused: $focused, maxLines: 6, maxHeight: min(200, fieldHeight), scroll: fieldScroll,
+                                 editorBridge: editorBridge,
+                                 onSwipe: { up in if up { focused = true } else if focused { focused = false } },
+                                 onMentionReady: { mentionReady = $0 },
+                                 onMentionCaretX: { mentionCaretX = $0 },
+                                 onSubmit: submit,
+                                 mentions: mentions)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("composer")) } action: { fieldFrame = $0 }
+                        .overlay(alignment: .topLeading) {
+                            if input.isEmpty {
+                                Text(placeholderText)
+                                    .foregroundStyle(Tint.homePlaceholder).lineLimit(1)
+                                    .padding(.top, 6)
+                                    .overlay(alignment: .leading) {
+                                        if isSettingsPreview {
+                                            Capsule()
+                                                .fill(Color.accentColor)
+                                                .frame(width: 2)
+                                                .padding(.top, 6)
+                                                .phaseAnimator([true, false]) { caret, visible in
+                                                    caret.opacity(visible || reduceMotion ? 1 : 0)
+                                                } animation: { _ in
+                                                    reduceMotion ? nil : .easeInOut(duration: 0.12).delay(0.42)
+                                                }
+                                        }
+                                    }
+                                    .allowsHitTesting(false).accessibilityHidden(true)
+                            }
+                        }
+                        .allowsHitTesting(!isSettingsPreview)
+                        .accessibilitySortPriority(1)
+                    HStack(spacing: 4) {
+                        if dictation.on { dictating } else if dictationButton, !running { microphone }
+                        mainButton
+                    }
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    modelButton
+                        .disabled(running)
+                }
+                .simultaneousGesture(swipe)
+                .transition(.blurReplace)
+            }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !attachments.isEmpty {
@@ -1721,75 +1796,7 @@ struct ComposerInputView: View {
             }
             // One row on one glass sheet (ESP-376): plus, the message, and the one button that talks,
             // sends or stops. The buttons inside are plain fills: no glass on glass.
-            Group {
-                // The talk's own row while a talk runs. What goes wrong with it (no key, a lost
-                // connection) is said in the notice slot above, never in this pill.
-                if !isSettingsPreview, talking, let talk = voice.talkState {
-                    ScrollView {
-                        Group {
-                            TalkBar(state: talk, since: talkStarted, muted: voice.muted,
-                                    liveCaption: voice.fastVoiceLiveCaption,
-                                    toggleMute: { voice.muted.toggle() },
-                                    interrupt: voice.stopTalking, end: { voice.stop() },
-                                    retry: {
-                                        let needsSignIn = voice.needsChatGPTSignIn
-                                        voice.dismissProblem()
-                                        if needsSignIn { openChatGPTSignIn() } else { openVoice() }
-                                    }, dismiss: voice.dismissProblem, signInAgain: voice.needsChatGPTSignIn)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { voiceContentHeight = $0 }
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(height: min(voiceContentHeight, noticeHeight))
-                    .transition(.blurReplace)
-                } else {
-                    ComposerLayout(expansion: expanded ? 1 : 0, spacing: controlSpacing) {
-                        plus
-                        // An app's name in the message shows as its capsule (ESP-377); the text itself stays plain.
-                        CapsuleField(text: $input, focused: $focused, maxLines: 6, maxHeight: min(200, fieldHeight), scroll: fieldScroll,
-                                     editorBridge: editorBridge,
-                                     onSwipe: { up in if up { focused = true } else if focused { focused = false } },
-                                     onMentionReady: { mentionReady = $0 },
-                                     onMentionCaretX: { mentionCaretX = $0 },
-                                     onSubmit: submit,
-                                     mentions: mentions)
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("composer")) } action: { fieldFrame = $0 }
-                            .overlay(alignment: .topLeading) {
-                                if input.isEmpty {
-                                    Text(placeholderText)
-                                        .foregroundStyle(Tint.homePlaceholder).lineLimit(1)
-                                        .padding(.top, 6)
-                                        .overlay(alignment: .leading) {
-                                            if isSettingsPreview {
-                                                Capsule()
-                                                    .fill(Color.accentColor)
-                                                    .frame(width: 2)
-                                                    .padding(.top, 6)
-                                                    .phaseAnimator([true, false]) { caret, visible in
-                                                        caret.opacity(visible || reduceMotion ? 1 : 0)
-                                                    } animation: { _ in
-                                                        reduceMotion ? nil : .easeInOut(duration: 0.12).delay(0.42)
-                                                    }
-                                            }
-                                        }
-                                        .allowsHitTesting(false).accessibilityHidden(true)
-                                }
-                            }
-                            .allowsHitTesting(!isSettingsPreview)
-                            .accessibilitySortPriority(1)
-                        HStack(spacing: 4) {
-                            if dictation.on { dictating } else if dictationButton, !running { microphone }
-                            mainButton
-                        }
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        modelButton
-                            .disabled(running)
-                    }
-                    .simultaneousGesture(swipe)
-                    .transition(.blurReplace)
-                }
-            }
+            composerRow
             .padding(controlInset)
             .contentShape(.rect)
             .onTapGesture { if !isSettingsPreview, !talking, taskSettings == nil { focused = true } }
