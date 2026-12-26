@@ -91,6 +91,9 @@ final class LiveCore: CoreSession {
         core.saveTaskMemories(writes, conversation: conversation, task: task)
     }
     func tool(_ name: String, arguments: String) async -> ToolResult { await core.tool(name, arguments: arguments) }
+
+    /// The owner's view of the screen the agent last tapped, for the top bar's ringed thumbnail.
+    func ownerShot() async -> Data? { await core.ownerShot() }
     func discardVoiceOrigin(startedAt: TimeInterval) { core.discardVoiceOrigin(startedAt: startedAt) }
     func fastVoiceTool(_ name: String, arguments: String) async -> ToolResult { await core.fastVoiceTool(name, arguments: arguments) }
     /// `look`, `do` or `status` for the chat's model loop inside the app.
@@ -376,7 +379,7 @@ final class AppCoreHost: CoreHost, @unchecked Sendable {
         let sx = w / screen.width, sy = h / screen.height
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: .default())
         let drawn = renderer.image { _ in
-            image.draw(in: CGRect(x: 0, y: 0, width: w, height: h))
+            UIImage(cgImage: image).draw(in: CGRect(x: 0, y: 0, width: w, height: h))
             let size = max(12.0, min(18.0, w / 32.0))
             let font = UIFont.boldSystemFont(ofSize: size * 0.66)
             for badge in badges {
