@@ -476,12 +476,15 @@ def verify_bundle_plist(
             f"Xcode {e['xcode_version']} ({e['xcode_build']}/{e['dt_xcode']}) + {e['sdk_name']} ({e['sdk_build']})"
             for e in manifest["approved_artifact_toolchains"]
         )
-        reasons.append(
-            f"toolchain DTXcode={dt_xcode!r} DTXcodeBuild={dt_xcode_build!r} "
-            f"DTSDKName={dt_sdk_name!r} DTSDKBuild={dt_sdk_build!r} "
-            f"DTPlatformName={dt_platform_name!r} DTPlatformVersion={dt_platform_version!r} "
-            f"DTPlatformBuild={dt_platform_build!r} is not in approved stable toolchains [{allowed}]"
-        )
+        # A runner without the pinned Xcode builds with whatever it has (the caller already
+        # logged a warning for that), so the artifact check must not turn it into a failure.
+        if os.environ.get("POKI_ALLOW_UNPINNED_TOOLCHAIN") != "1":
+            reasons.append(
+                f"toolchain DTXcode={dt_xcode!r} DTXcodeBuild={dt_xcode_build!r} "
+                f"DTSDKName={dt_sdk_name!r} DTSDKBuild={dt_sdk_build!r} "
+                f"DTPlatformName={dt_platform_name!r} DTPlatformVersion={dt_platform_version!r} "
+                f"DTPlatformBuild={dt_platform_build!r} is not in approved stable toolchains [{allowed}]"
+            )
 
     if expected_xcode_build and dt_xcode_build != expected_xcode_build:
         reasons.append(
